@@ -1,0 +1,699 @@
+А.1 Модели данных (Models)
+csharp
+// ==================== Models/User.cs ====================
+namespace ExamCreator.Models
+{
+    public class User
+    {
+        public int Id { get; set; }
+        public string Login { get; set; }
+        public string PasswordHash { get; set; }
+        public string FullName { get; set; }
+        public string Role { get; set; } // student, teacher, admin
+        public string Email { get; set; }
+        public DateTime RegistrationDate { get; set; }
+    }
+}
+csharp
+// ==================== Models/Student.cs ====================
+namespace ExamCreator.Models
+{
+    public class Student
+    {
+        public int Id { get; set; }
+        public int UserId { get; set; }
+        public int GroupId { get; set; }
+        public string RecordBookNumber { get; set; }
+        public DateTime EnrollmentDate { get; set; }
+        public User User { get; set; }
+        public Group Group { get; set; }
+    }
+}
+csharp
+// ==================== Models/Teacher.cs ====================
+namespace ExamCreator.Models
+{
+    public class Teacher
+    {
+        public int Id { get; set; }
+        public int UserId { get; set; }
+        public string Position { get; set; }
+        public string Department { get; set; }
+        public User User { get; set; }
+    }
+}
+csharp
+// ==================== Models/Group.cs ====================
+namespace ExamCreator.Models
+{
+    public class Group
+    {
+        public int Id { get; set; }
+        public string Name { get; set; }
+        public int StartYear { get; set; }
+        public string Direction { get; set; }
+    }
+}
+csharp
+// ==================== Models/Discipline.cs ====================
+namespace ExamCreator.Models
+{
+    public class Discipline
+    {
+        public int Id { get; set; }
+        public string Name { get; set; }
+        public int TeacherId { get; set; }
+        public int Semester { get; set; }
+        public int? Hours { get; set; }
+        public Teacher Teacher { get; set; }
+    }
+}
+csharp
+// ==================== Models/Test.cs ====================
+namespace ExamCreator.Models
+{
+    public class Test
+    {
+        public int Id { get; set; }
+        public string Name { get; set; }
+        public string Description { get; set; }
+        public int DisciplineId { get; set; }
+        public int TeacherId { get; set; }
+        public int TimeLimit { get; set; } // в минутах
+        public int AttemptsCount { get; set; }
+        public DateTime StartDate { get; set; }
+        public DateTime EndDate { get; set; }
+        public string GradingScale { get; set; }
+        public Discipline Discipline { get; set; }
+        public Teacher Teacher { get; set; }
+        public List<Question> Questions { get; set; }
+    }
+}
+csharp
+// ==================== Models/Question.cs ====================
+namespace ExamCreator.Models
+{
+    public class Question
+    {
+        public int Id { get; set; }
+        public int TestId { get; set; }
+        public string Text { get; set; }
+        public string Type { get; set; } // single, multiple, match, open
+        public int Complexity { get; set; } // 1-5
+        public int Points { get; set; }
+        public Test Test { get; set; }
+        public List<Option> Options { get; set; }
+    }
+}
+csharp
+// ==================== Models/Option.cs ====================
+namespace ExamCreator.Models
+{
+    public class Option
+    {
+        public int Id { get; set; }
+        public int QuestionId { get; set; }
+        public string Text { get; set; }
+        public bool IsCorrect { get; set; }
+        public Question Question { get; set; }
+    }
+}
+csharp
+// ==================== Models/Result.cs ====================
+namespace ExamCreator.Models
+{
+    public class Result
+    {
+        public int Id { get; set; }
+        public int StudentId { get; set; }
+        public int TestId { get; set; }
+        public DateTime CompletionDate { get; set; }
+        public int Score { get; set; }
+        public decimal Percentage
+
+
+{ get; set; }
+        public string Grade { get; set; }
+        public string Details { get; set; } // JSON
+        public Student Student { get; set; }
+        public Test Test { get; set; }
+    }
+}
+csharp
+// ==================== Models/Assignment.cs ====================
+namespace ExamCreator.Models
+{
+    public class Assignment
+    {
+        public int Id { get; set; }
+        public int TestId { get; set; }
+        public int? GroupId { get; set; }
+        public int? StudentId { get; set; }
+        public DateTime AssignmentDate { get; set; }
+        public Test Test { get; set; }
+        public Group Group { get; set; }
+        public Student Student { get; set; }
+    }
+}
+А.2 База данных и репозитории
+csharp
+// ==================== Database/DatabaseService.cs ====================
+using System.Data.SqlClient;
+
+namespace ExamCreator.Database
+{
+    public static class DatabaseService
+    {
+        private static string _connectionString = @"Server=localhost;Database=ExamCreatorDB;Integrated Security=True;";
+        
+        public static async Task<SqlConnection> GetConnectionAsync()
+        {
+            var conn = new SqlConnection(_connectionString);
+            await conn.OpenAsync();
+            return conn;
+        }
+        
+        public static async Task<bool> TestConnectionAsync()
+        {
+            try { using (var conn = await GetConnectionAsync()) return true; }
+            catch { return false; }
+        }
+    }
+}
+csharp
+// ==================== Database/BaseRepository.cs ====================
+using System.Data.SqlClient;
+
+namespace ExamCreator.Database
+{
+    public abstract class BaseRepository
+    {
+        protected async Task<SqlConnection> GetConnectionAsync() => await DatabaseService.GetConnectionAsync();
+        
+        protected async Task<int> ExecuteNonQueryAsync(string query, SqlParameter[] parameters = null)
+        {
+            await using var conn = await GetConnectionAsync();
+            await using var cmd = new SqlCommand(query, conn);
+            if (parameters != null) cmd.Parameters.AddRange(parameters);
+            return await cmd.ExecuteNonQueryAsync();
+        }
+        
+        protected async Task<SqlDataReader> ExecuteReaderAsync(string query, SqlParameter[] parameters = null)
+        {
+            var conn = await GetConnectionAsync();
+            var cmd = new SqlCommand(query, conn);
+            if (parameters != null) cmd.Parameters.AddRange(parameters);
+            return await cmd.ExecuteReaderAsync(CommandBehavior.CloseConnection);
+        }
+        
+        protected async Task<object> ExecuteScalarAsync(string query, SqlParameter[] parameters = null)
+        {
+            await using var conn = await GetConnectionAsync();
+            await using var cmd = new SqlCommand(query, conn);
+            if (parameters != null) cmd.Parameters.AddRange(parameters);
+            return await cmd.ExecuteScalarAsync();
+        }
+    }
+}
+csharp
+// ==================== Repositories/TestRepository.cs ====================
+using System.Data.SqlClient;
+using ExamCreator.Models;
+
+namespace ExamCreator.Repositories
+{
+    public class TestRepository : BaseRepository
+    {
+        public async Task<List<Test>> GetAllTestsAsync()
+        {
+            var list = new List<Test>();
+            string query = @"SELECT ID_теста, Название, Описание, Время_на_выполнение, 
+                                    Количество_попыток, Дата_начала, Дата_окончания
+                             FROM Тесты ORDER BY Название";
+            
+            await using var reader = await ExecuteReaderAsync(query);
+            while (await reader.ReadAsync())
+            {
+                list.Add(new Test
+                {
+                    Id = reader.GetInt32(0),
+                    Name = reader.GetString(1),
+                    Description = reader.IsDBNull(2) ? null : reader.GetString(2),
+                    TimeLimit = reader.GetInt32(3),
+                    AttemptsCount = reader.GetInt32(4),
+
+
+StartDate = reader.GetDateTime(5),
+                    EndDate = reader.GetDateTime(6)
+                });
+            }
+            return list;
+        }
+        
+        public async Task<int> CreateTestAsync(Test test)
+        {
+            string query = @"INSERT INTO Тесты (Название, Описание, ID_дисциплины, ID_преподавателя, 
+                            Время_на_выполнение, Количество_попыток, Дата_начала, Дата_окончания) 
+                            VALUES (@Name, @Desc, @DiscId, @TeacherId, @Time, @Attempts, @Start, @End);
+                            SELECT SCOPE_IDENTITY();";
+            
+            var p = new[]
+            {
+                new SqlParameter("@Name", test.Name),
+                new SqlParameter("@Desc", (object)test.Description ?? DBNull.Value),
+                new SqlParameter("@DiscId", test.DisciplineId),
+                new SqlParameter("@TeacherId", test.TeacherId),
+                new SqlParameter("@Time", test.TimeLimit),
+                new SqlParameter("@Attempts", test.AttemptsCount),
+                new SqlParameter("@Start", test.StartDate),
+                new SqlParameter("@End", test.EndDate)
+            };
+            return Convert.ToInt32(await ExecuteScalarAsync(query, p));
+        }
+        
+        public async Task<bool> DeleteTestAsync(int id)
+        {
+            var p = new[] { new SqlParameter("@Id", id) };
+            return await ExecuteNonQueryAsync("DELETE FROM Тесты WHERE ID_теста = @Id", p) > 0;
+        }
+    }
+}
+csharp
+// ==================== Repositories/QuestionRepository.cs ====================
+using System.Data.SqlClient;
+using ExamCreator.Models;
+
+namespace ExamCreator.Repositories
+{
+    public class QuestionRepository : BaseRepository
+    {
+        public async Task<List<Question>> GetQuestionsByTestIdAsync(int testId)
+        {
+            var list = new List<Question>();
+            string query = @"SELECT ID_вопроса, Текст_вопроса, Тип_вопроса, Сложность, Баллы 
+                             FROM Вопросы WHERE ID_теста = @TestId";
+            
+            var p = new[] { new SqlParameter("@TestId", testId) };
+            await using var reader = await ExecuteReaderAsync(query, p);
+            
+            while (await reader.ReadAsync())
+            {
+                list.Add(new Question
+                {
+                    Id = reader.GetInt32(0),
+                    Text = reader.GetString(1),
+                    Type = reader.GetString(2),
+                    Complexity = reader.GetInt32(3),
+                    Points = reader.GetInt32(4),
+                    TestId = testId
+                });
+            }
+            
+            // Загрузка вариантов ответов
+            var optRepo = new OptionRepository();
+            foreach (var q in list)
+                q.Options = await optRepo.GetOptionsByQuestionIdAsync(q.Id);
+            
+            return list;
+        }
+        
+        public async Task<int> CreateQuestionAsync(Question q)
+        {
+            string query = @"INSERT INTO Вопросы (ID_теста, Текст_вопроса, Тип_вопроса, Сложность, Баллы) 
+                            VALUES (@TestId, @Text, @Type, @id15697075 (@Complexity), @Points);
+                            SELECT SCOPE_IDENTITY();";
+            
+            var p = new[]
+            {
+                new SqlParameter("@TestId", q.TestId),
+                new SqlParameter("@Text", q.Text),
+                new SqlParameter("@Type", q.Type),
+                new SqlParameter("@id15697075 (@Complexity)", q.Complexity),
+                new SqlParameter("@Points", q.Points)
+            };
+            return Convert.ToInt32(await ExecuteScalarAsync(query, p));
+        }
+    }
+}
+csharp
+// ==================== Repositories/OptionRepository.cs ====================
+using System.Data.SqlClient;
+using ExamCreator.Models;
+
+namespace ExamCreator.Repositories
+{
+    public class OptionRepository : BaseRepository
+    {
+        public async Task<List<Option>> GetOptionsByQuestionIdAsync(int questionId)
+IIS Windows Server
+IIS Windows Server
+q.Id
+
+
+{
+            var list = new List<Option>();
+            string query = @"SELECT ID_варианта, Текст_варианта, Правильность 
+                             FROM Варианты_ответов WHERE ID_вопроса = @QId";
+            
+            var p = new[] { new SqlParameter("@QId", questionId) };
+            await using var reader = await ExecuteReaderAsync(query, p);
+            
+            while (await reader.ReadAsync())
+            {
+                list.Add(new Option
+                {
+                    Id = reader.GetInt32(0),
+                    Text = reader.GetString(1),
+                    IsCorrect = reader.GetBoolean(2),
+                    QuestionId = questionId
+                });
+            }
+            return list;
+        }
+        
+        public async Task<int> CreateOptionAsync(Option opt)
+        {
+            string query = @"INSERT INTO Варианты_ответов (ID_вопроса, Текст_варианта, Правильность) 
+                            VALUES (@QId, @Text, @Correct);
+                            SELECT SCOPE_IDENTITY();";
+            
+            var p = new[]
+            {
+                new SqlParameter("@QId", opt.QuestionId),
+                new SqlParameter("@Text", opt.Text),
+                new SqlParameter("@Correct", opt.IsCorrect)
+            };
+            return Convert.ToInt32(await ExecuteScalarAsync(query, p));
+        }
+    }
+}
+csharp
+// ==================== Repositories/ResultRepository.cs ====================
+using System.Data.SqlClient;
+using ExamCreator.Models;
+
+namespace ExamCreator.Repositories
+{
+    public class ResultRepository : BaseRepository
+    {
+        public async Task<int> SaveResultAsync(Result result)
+        {
+            string query = @"INSERT INTO Результаты_тестирования 
+                            (ID_студента, ID_теста, Дата_прохождения, Баллы_набранные, 
+                             Процент_правильных, Оценка, Детализация_ответов) 
+                            VALUES (@SId, @TId, @Date, @Score, @Pct, @club224270120 (@Grade), @Details);
+                            SELECT SCOPE_IDENTITY();";
+            
+            var p = new[]
+            {
+                new SqlParameter("@SId", result.StudentId),
+                new SqlParameter("@TId", result.TestId),
+                new SqlParameter("@Date", result.CompletionDate),
+                new SqlParameter("@Score", result.Score),
+                new SqlParameter("@Pct", result.Percentage),
+                new SqlParameter("@club224270120 (@Grade)", result.Grade),
+                new SqlParameter("@Details", (object)result.Details ?? DBNull.Value)
+            };
+            return Convert.ToInt32(await ExecuteScalarAsync(query, p));
+        }
+        
+        public async Task<List<Result>> GetResultsByStudentIdAsync(int studentId)
+        {
+            var list = new List<Result>();
+            string query = @"SELECT ID_результата, ID_теста, Дата_прохождения, 
+                                    Баллы_набранные, Процент_правильных, Оценка 
+                             FROM Результаты_тестирования 
+                             WHERE ID_студента = @SId ORDER BY Дата_прохождения DESC";
+            
+            var p = new[] { new SqlParameter("@SId", studentId) };
+            await using var reader = await ExecuteReaderAsync(query, p);
+            
+            while (await reader.ReadAsync())
+            {
+                list.Add(new Result
+                {
+                    Id = reader.GetInt32(0),
+                    TestId = reader.GetInt32(1),
+                    CompletionDate = reader.GetDateTime(2),
+                    Score = reader.GetInt32(3),
+                    Percentage = reader.GetDecimal(4),
+                    Grade = reader.GetString(5),
+                    StudentId = studentId
+                });
+            }
+            return list;
+        }
+    }
+}
+csharp
+// ==================== Repositories/UserRepository.cs ====================
+using System.Data.SqlClient;
+using ExamCreator.Models;
+
+namespace ExamCreator.Repositories
+{
+    public
+
+
+class UserRepository : BaseRepository
+    {
+        public async Task<User> FindUserByLoginAsync(string login)
+        {
+            string query = @"SELECT ID_пользователя, Логин, Пароль, ФИО, Роль, Email, Дата_регистрации 
+                             FROM Пользователи WHERE Логин = @Login";
+            
+            var p = new[] { new SqlParameter("@Login", login) };
+            await using var reader = await ExecuteReaderAsync(query, p);
+            
+            if (await reader.ReadAsync())
+            {
+                return new User
+                {
+                    Id = reader.GetInt32(0),
+                    Login = reader.GetString(1),
+                    PasswordHash = reader.GetString(2),
+                    FullName = reader.GetString(3),
+                    Role = reader.GetString(4),
+                    Email = reader.IsDBNull(5) ? null : reader.GetString(5),
+                    RegistrationDate = reader.GetDateTime(6)
+                };
+            }
+            return null;
+        }
+        
+        public async Task<int> CreateUserAsync(User user)
+        {
+            string query = @"INSERT INTO Пользователи (Логин, Пароль, ФИО, Роль, Email, Дата_регистрации) 
+                            VALUES (@Login, @Pass, @Name, @Role, @Email, GETDATE());
+                            SELECT SCOPE_IDENTITY();";
+            
+            var p = new[]
+            {
+                new SqlParameter("@Login", user.Login),
+                new SqlParameter("@Pass", user.PasswordHash),
+                new SqlParameter("@Name", user.FullName),
+                new SqlParameter("@Role", user.Role),
+                new SqlParameter("@Email", (object)user.Email ?? DBNull.Value)
+            };
+            return Convert.ToInt32(await ExecuteScalarAsync(query, p));
+        }
+    }
+}
+
+
+это то что он выдал мне
+
+
+А.3 Сервисы (Services)
+csharp
+// ==================== Services/AuthService.cs ====================
+using System.Security.Cryptography;
+using System.Text;
+using ExamCreator.Models;
+using ExamCreator.Repositories;
+
+namespace ExamCreator.Services
+{
+    public class AuthService
+    {
+        private readonly UserRepository _repo = new();
+        private User _currentUser;
+        
+        public async Task<bool> LoginAsync(string login, string password)
+        {
+            var user = await _repo.FindUserByLoginAsync(login);
+            if (user == null) return false;
+            
+            if (Hash(password) == user.PasswordHash)
+            {
+                _currentUser = user;
+                return true;
+            }
+            return false;
+        }
+        
+        public void Logout() => _currentUser = null;
+        public User GetCurrentUser() => _currentUser;
+        public bool IsAuthenticated() => _currentUser != null;
+        public bool IsInRole(string role) => _currentUser?.Role == role;
+        
+        private string Hash(string input)
+        {
+            using var sha = SHA256.Create();
+            return Convert.ToBase64String(sha.ComputeHash(Encoding.UTF8.GetBytes(input)));
+        }
+    }
+}
+csharp
+// ==================== Services/TestSessionService.cs ====================
+namespace ExamCreator.Services
+{
+    public class TestSession
+    {
+        public int TestId { get; set; }
+        public int StudentId { get; set; }
+        public DateTime StartTime { get; set; } = DateTime.Now;
+        public DateTime? EndTime { get; set; }
+        public Dictionary<int, List<int>> Answers { get; set; } = new();
+        public int CurrentQuestionIndex { get; set; }
+        public bool IsCompleted { get; set; }
+    }
+    
+    public class TestSessionService
+    {
+        private TestSession _session;
+        
+        public void StartSession(int testId, int studentId)
+            => _session = new TestSession { TestId = testId, StudentId = studentId };
+        
+        public TestSession GetSession() => _session;
+        public void EndSession() { if (_session != null) { _session.EndTime = DateTime.Now; _session.IsCompleted = true; } }
+        public void SaveAnswer(int qId, List<int> options) => _session?.Answers.TryAdd(qId, options);
+        public Dictionary<int, List<int>> GetAllAnswers() => _session?.Answers ?? new();
+    }
+}
+А.4 ViewModel
+csharp
+// ==================== ViewModels/BaseViewModel.cs ====================
+using System.ComponentModel;
+using System.Runtime.CompilerServices;
+
+namespace ExamCreator.ViewModels
+{
+    public class BaseViewModel : INotifyPropertyChanged
+    {
+        public event PropertyChangedEventHandler PropertyChanged;
+        protected void OnPropertyChanged([CallerMemberName] string prop = null)
+            => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(prop));
+        
+        protected bool Set<T>(ref T field, T value, [CallerMemberName] string prop = null)
+        {
+            if (Equals(field, value)) return false;
+            field = value;
+            OnPropertyChanged(prop);
+            return true;
+        }
+    }
+}
+csharp
+// ==================== ViewModels/RelayCommand.cs ====================
+using System.Windows.Input;
+
+namespace ExamCreator.ViewModels
+{
+    public class RelayCommand : ICommand
+    {
+        private readonly Action _execute;
+        private readonly Func<bool> _canExecute;
+        
+        public RelayCommand(Action execute, Func<bool> canExecute = null)
+        {
+            _execute = execute;
+            _canExecute = canExecute;
+        }
+        
+        public event EventHandler CanExecuteChanged
+        {
+            add { CommandManager.RequerySuggested += value; }
+            remove { CommandManager.RequerySuggested -= value; }
+        }
+        
+        public bool CanExecute(object parameter) => _canExecute?.Invoke() ?? true;
+        public void Execute(object parameter) => _execute();
+    }
+}
+csharp
+//
+
+
+==================== ViewModels/MainViewModel.cs ====================
+using System.Collections.ObjectModel;
+using System.Windows;
+using ExamCreator.Models;
+using ExamCreator.Repositories;
+using ExamCreator.Services;
+
+namespace ExamCreator.ViewModels
+{
+    public class MainViewModel : BaseViewModel
+    {
+        private readonly AuthService _auth = new();
+        private readonly TestRepository _testRepo = new();
+        private readonly QuestionRepository _qRepo = new();
+        
+        private ObservableCollection<Test> _tests = new();
+        public ObservableCollection<Test> Tests { get => _tests; set => Set(ref _tests, value); }
+        
+        private Test _selectedTest;
+        public Test SelectedTest { get => _selectedTest; set => Set(ref _selectedTest, value); }
+        
+        private string _statusMessage;
+        public string StatusMessage { get => _statusMessage; set => Set(ref _statusMessage, value); }
+        
+        public RelayCommand LoadTestsCommand { get; }
+        public RelayCommand CreateTestCommand { get; }
+        public RelayCommand DeleteTestCommand { get; }
+        public RelayCommand OpenTestCommand { get; }
+        
+        public MainViewModel()
+        {
+            LoadTestsCommand = new RelayCommand(async () => await LoadTestsAsync());
+            CreateTestCommand = new RelayCommand(CreateTest);
+            DeleteTestCommand = new RelayCommand(async () => await DeleteTestAsync(), () => SelectedTest != null);
+            OpenTestCommand = new RelayCommand(OpenTest, () => SelectedTest != null);
+            
+            _ = LoadTestsAsync();
+        }
+        
+        private async Task LoadTestsAsync()
+        {
+            var list = await _testRepo.GetAllTestsAsync();
+            Tests = new ObservableCollection<Test>(list);
+            StatusMessage = $"Загружено тестов: {Tests.Count}";
+        }
+        
+        private void CreateTest()
+        {
+            // Открытие окна создания теста
+            StatusMessage = "Открыто окно создания теста";
+        }
+        
+        private async Task DeleteTestAsync()
+        {
+            if (SelectedTest == null) return;
+            if (MessageBox.Show($"Удалить тест '{SelectedTest.Name}'?", "Подтверждение", 
+                MessageBoxButton.YesNo) == MessageBoxResult.Yes)
+            {
+                await _testRepo.DeleteTestAsync(SelectedTest.Id);
+                await LoadTestsAsync();
+                StatusMessage = $"Тест '{SelectedTest.Name}' удалён";
+            }
+        }
+        
+        private void OpenTest()
+        {
+            if (SelectedTest != null)
+                StatusMessage = $"Открыт тест: {SelectedTest.Name}";
+        }
+    }
+}
